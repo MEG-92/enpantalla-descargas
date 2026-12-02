@@ -1,0 +1,32 @@
+# Publica los instaladores de una versión de Enpantalla como la Release v<versión> de este repositorio.
+# Cómo llegan: Claude sube una rama «subida-<versión>» con los instaladores cortados en partes (GitHub no acepta archivos de
+# más de 100 MB en git) y su SHA256SUMS; esta tarea los junta, comprueba cada uno, crea (o completa) la Release y borra la rama.
+# La web (https://siempreenpantallas.web.app) los ofrece desde acá: /descargas/<instalador> redirige a esta Release.
+name: Publicar instaladores
+on:
+  push:
+    branches: ['subida-*']
+permissions:
+  contents: write
+jobs:
+  publicar:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Juntar, comprobar y publicar
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          V="${GITHUB_REF_NAME#subida-}"
+          echo "$V" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'
+          mkdir salida
+          for f in "Enpantalla-$V-Mac.dmg" "Instalar-Enpantalla-$V.exe"; do cat partes/"$f".parte-* > "salida/$f"; done
+          (cd salida && sha256sum -c ../partes/SHA256SUMS)
+          NOTAS="Los instaladores de Enpantalla $V. Se bajan desde https://siempreenpantallas.web.app (Mac: el .dmg; Windows: el .exe)."
+          if gh release view "v$V" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "v$V" salida/* --repo "$GITHUB_REPOSITORY" --clobber
+          else
+            gh release create "v$V" salida/* --repo "$GITHUB_REPOSITORY" --target main --title "Enpantalla $V" --notes "$NOTAS"
+          fi
+          git push origin --delete "$GITHUB_REF_NAME"
